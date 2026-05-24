@@ -23,7 +23,7 @@ class NotificationService {
     );
 
     await _plugin.initialize(
-      initializationSettings,
+      settings: initializationSettings,
       onDidReceiveNotificationResponse: _onNotificationResponse,
     );
 
@@ -75,16 +75,18 @@ class NotificationService {
     );
 
     await _plugin.show(
-      0,
-      'Approaching Destination!',
-      'You are ${distance.toStringAsFixed(0)}m from your destination (within ${radius}m radius)',
-      notificationDetails,
+      id: 0,
+      title: 'Approaching Destination!',
+      body: 'You are ${distance.toStringAsFixed(0)}m from your destination (within ${radius}m radius)',
+      notificationDetails: notificationDetails,
       payload: 'proximity_alert',
     );
   }
 
   Future<void> showArrivalNotification({
     required double distance,
+    bool playSound = true,
+    bool enableVibration = true,
   }) async {
     if (!_isInitialized) {
       await initialize();
@@ -104,16 +106,16 @@ class NotificationService {
       visibility: NotificationVisibility.public,
       ticker: 'You have arrived!',
       icon: '@mipmap/ic_launcher',
-      playSound: true,
-      enableVibration: true,
-      vibrationPattern: _arrivalVibrationPattern(),
+      playSound: playSound,
+      enableVibration: enableVibration,
+      vibrationPattern: enableVibration ? _arrivalVibrationPattern() : null,
     );
 
-    const iosDetails = DarwinNotificationDetails(
+    final iosDetails = DarwinNotificationDetails(
       presentAlert: true,
       presentBadge: true,
-      presentSound: true,
-      sound: 'default',
+      presentSound: playSound,
+      sound: playSound ? 'default' : null,
       interruptionLevel: InterruptionLevel.timeSensitive,
     );
 
@@ -123,10 +125,10 @@ class NotificationService {
     );
 
     await _plugin.show(
-      1,
-      'You Have Arrived!',
-      'You are ${distance.toStringAsFixed(0)}m from your destination - time to get ready!',
-      notificationDetails,
+      id: 1,
+      title: 'You Have Arrived!',
+      body: 'You are ${distance.toStringAsFixed(0)}m from your destination - time to get ready!',
+      notificationDetails: notificationDetails,
       payload: 'arrival_alert',
     );
   }
@@ -144,6 +146,6 @@ class NotificationService {
   }
 
   Future<void> cancel(int id) async {
-    await _plugin.cancel(id);
+    await _plugin.cancel(id: id);
   }
 }

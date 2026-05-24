@@ -1,28 +1,32 @@
 import 'package:flutter/material.dart';
 
 class RYThereTheme {
-  static const Color primary = Color(0xFF0A2A5A); // deep navy
-  static const Color accent = Color(0xFFFF7A18); // orange
-  static const Color accentLight = Color(0xFFFF9E4D);
-  static const Color success = Color(0xFF2E7D32);
-  static const Color warning = Color(0xFFF57C00);
-  static const Color error = Color(0xFFD32F2F);
+  static const Color primary = Color(0xFF3A3B6C); // deep slate
+  static const Color secondary = Color(0xFFD98D4C); // muted orange
+  static const Color accent = Color(0xFF90A6FF); // soft periwinkle
+  static const Color accentLight = Color(0xFFD7E7FF); // light periwinkle
+  static const Color background = Color(0xFFF8F3D6); // pale cream
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceAlt = Color(0xFFF0F1FA); // soft lavender
+  static const Color success = Color(0xFF7CAA74);
+  static const Color warning = Color(0xFFDE9D5A);
+  static const Color error = Color(0xFFCF5F68);
 
   static final ThemeData light = ThemeData(
     useMaterial3: true,
-    colorScheme: ColorScheme(
+    colorScheme: const ColorScheme(
       brightness: Brightness.light,
       primary: primary,
       onPrimary: Colors.white,
-      secondary: accent,
+      secondary: secondary,
       onSecondary: Colors.white,
       error: error,
       onError: Colors.white,
-      surface: Colors.white,
+      surface: surface,
       onSurface: Colors.black87,
-      outline: Colors.grey.shade300,
+      outline: Color(0xFFB9B9CC),
     ),
-    scaffoldBackgroundColor: const Color(0xFFF4F6F9),
+    scaffoldBackgroundColor: background,
     appBarTheme: const AppBarTheme(
       backgroundColor: primary,
       foregroundColor: Colors.white,
@@ -36,7 +40,7 @@ class RYThereTheme {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: accent,
+        backgroundColor: secondary,
         foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -46,6 +50,8 @@ class RYThereTheme {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        backgroundColor: accent,
+        foregroundColor: primary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     ),
@@ -59,6 +65,7 @@ class RYThereTheme {
       labelMedium: TextStyle(fontWeight: FontWeight.w500, fontSize: 12),
     ),
     cardTheme: CardThemeData(
+      color: surfaceAlt,
       elevation: 2,
       shadowColor: Colors.black12,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -68,23 +75,23 @@ class RYThereTheme {
       foregroundColor: Colors.white,
       elevation: 4,
     ),
-    bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-      backgroundColor: Colors.white,
-      selectedItemColor: accent,
-      unselectedItemColor: Colors.grey,
+    bottomNavigationBarTheme: BottomNavigationBarThemeData(
+      backgroundColor: surface,
+      selectedItemColor: secondary,
+      unselectedItemColor: Colors.grey.shade600,
       type: BottomNavigationBarType.fixed,
       elevation: 8,
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return accent;
+          return secondary;
         }
         return Colors.grey.shade400;
       }),
       trackColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return accent.withValues(alpha: 0.5);
+          return secondary.withValues(alpha: 0.5);
         }
         return Colors.grey.shade300;
       }),
@@ -94,21 +101,21 @@ class RYThereTheme {
   static final ThemeData dark = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
-    colorScheme: ColorScheme(
+    colorScheme: const ColorScheme(
       brightness: Brightness.dark,
-      primary: const Color(0xFF1A3A6A),
+      primary: Color(0xFF20234A),
       onPrimary: Colors.white,
-      secondary: accent,
+      secondary: secondary,
       onSecondary: Colors.white,
-      error: const Color(0xFFCF6679),
+      error: Color(0xFFCF5F68),
       onError: Colors.black,
-      surface: const Color(0xFF1E1E2E),
+      surface: Color(0xFF1C1F33),
       onSurface: Colors.white70,
-      outline: Colors.white24,
+      outline: Color(0x80FFFFFF),
     ),
-    scaffoldBackgroundColor: const Color(0xFF0A0F14),
+    scaffoldBackgroundColor: const Color(0xFF121421),
     appBarTheme: const AppBarTheme(
-      backgroundColor: Color(0xFF071426),
+      backgroundColor: Color(0xFF20234A),
       foregroundColor: Colors.white,
       elevation: 0,
       titleTextStyle: TextStyle(
@@ -119,7 +126,7 @@ class RYThereTheme {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: accent,
+        backgroundColor: secondary,
         foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -127,14 +134,14 @@ class RYThereTheme {
       ),
     ),
     cardTheme: CardThemeData(
-      color: const Color(0xFF1E1E2E),
+      color: const Color(0xFF1C1F33),
       elevation: 2,
       shadowColor: Colors.black26,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-      backgroundColor: Color(0xFF071426),
-      selectedItemColor: accent,
+      backgroundColor: Color(0xFF181A2D),
+      selectedItemColor: secondary,
       unselectedItemColor: Colors.grey,
       type: BottomNavigationBarType.fixed,
       elevation: 8,

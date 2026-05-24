@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rythere2/features/location/location_repository.dart';
 import 'package:rythere2/features/notifications/notification_service.dart';
 
@@ -31,7 +32,7 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMixin {
+class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   final MapController _mapController = MapController();
   final LocationRepository _locationRepository = LocationRepository();
   StreamSubscription<Position>? _positionSubscription;
@@ -42,10 +43,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   LatLng? _destination;
   TrackingStatus _status = TrackingStatus.locating;
   bool _permissionGranted = false;
+  bool _proximityAlertsEnabled = true;
+  bool _hapticFeedbackEnabled = true;
+  bool _alarmSoundEnabled = true;
+  bool _alarmVibrateEnabled = true;
+  int _alarmSnoozeMinutes = 5;
+  bool _arrivalAlarmAcknowledged = false;
   double _radiusMeters = 500;
   int _selectedIndex = 0;
   String? _errorMessage;
   DateTime? _lastAlertTime;
+  Timer? _snoozeTimer;
 
   // Animation for destination marker
   late AnimationController _destinationBounceController;
@@ -55,7 +63,78 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   void initState() {
     super.initState();
     _setupAnimations();
+    _loadSettingsPreferences();
     _initializeLocation();
+  }
+
+  Future<void> _loadSettingsPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+
+    setState(() {
+      _proximityAlertsEnabled = prefs.getBool('proximity_alerts_enabled') ?? true;
+      _hapticFeedbackEnabled = prefs.getBool('haptic_feedback_enabled') ?? true;
+      _alarmSoundEnabled = prefs.getBool('alarm_sound_enabled') ?? true;
+      _alarmVibrateEnabled = prefs.getBool('alarm_vibrate_enabled') ?? true;
+      _alarmSnoozeMinutes = prefs.getInt('alarm_snooze_minutes') ?? 5;
+    });
+  }
+
+  Future<void> _savePreference(String key, Object value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value is bool) {
+      await prefs.setBool(key, value);
+    } else if (value is int) {
+      await prefs.setInt(key, value);
+    }
+  }
+
+  void _setProximityAlertsEnabled(bool enabled) {
+    if (!mounted) return;
+    _feedbackLightImpact();
+    setState(() => _proximityAlertsEnabled = enabled);
+    _savePreference('proximity_alerts_enabled', enabled);
+  }
+
+  void _setHapticFeedbackEnabled(bool enabled) {
+    if (!mounted) return;
+    setState(() => _hapticFeedbackEnabled = enabled);
+    _savePreference('haptic_feedback_enabled', enabled);
+  }
+
+  void _setAlarmSoundEnabled(bool enabled) {
+    if (!mounted) return;
+    setState(() => _alarmSoundEnabled = enabled);
+    _savePreference('alarm_sound_enabled', enabled);
+  }
+
+  void _setAlarmVibrateEnabled(bool enabled) {
+    if (!mounted) return;
+    setState(() => _alarmVibrateEnabled = enabled);
+    _savePreference('alarm_vibrate_enabled', enabled);
+  }
+
+  void _setAlarmSnoozeMinutes(int minutes) {
+    if (!mounted) return;
+    setState(() => _alarmSnoozeMinutes = minutes);
+    _savePreference('alarm_snooze_minutes', minutes);
+  }
+
+  void _clearSnoozeTimer() {
+    _snoozeTimer?.cancel();
+    _snoozeTimer = null;
+  }
+
+  void _feedbackLightImpact() {
+    if (_hapticFeedbackEnabled) {
+      HapticFeedback.lightImpact();
+    }
+  }
+
+  void _feedbackMediumImpact() {
+    if (_hapticFeedbackEnabled) {
+      HapticFeedback.mediumImpact();
+    }
   }
 
   void _setupAnimations() {
@@ -179,26 +258,105 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       } else if (!_isTracking) {
         _status = TrackingStatus.ready;
       }
+
+      if (_status != TrackingStatus.arrived) {
+        _arrivalAlarmAcknowledged = false;
+      }
     });
 
     // Animate destination marker when first set
     if (previousStatus == TrackingStatus.ready && _status == TrackingStatus.tracking) {
       _destinationBounceController.forward(from: 0);
     }
+
+    if (_status == TrackingStatus.arrived && !_arrivalAlarmAcknowledged) {
+      _triggerArrivalAlarm();
+    }
   }
 
   void _showProximityNotification(double distance) {
     // Debounce notifications - only show every 30 seconds
     final now = DateTime.now();
+    if (!_proximityAlertsEnabled) {
+      return;
+    }
+
     if (_lastAlertTime == null || now.difference(_lastAlertTime!).inSeconds >= 30) {
       _lastAlertTime = now;
       NotificationService.instance.showProximityAlert(
         distance: distance,
         radius: _radiusMeters.toInt(),
       );
-      // Haptic feedback
-      HapticFeedback.mediumImpact();
+      _feedbackMediumImpact();
     }
+  }
+
+  void _triggerArrivalAlarm() {
+    _arrivalAlarmAcknowledged = true;
+    _clearSnoozeTimer();
+
+    final double distance = _currentPosition == null || _destination == null
+        ? 0.0
+        : LocationRepository.distanceBetweenMeters(
+            _currentPosition!.latitude,
+            _currentPosition!.longitude,
+            _destination!.latitude,
+            _destination!.longitude,
+          );
+
+    NotificationService.instance.showArrivalNotification(
+      distance: distance,
+      playSound: _alarmSoundEnabled,
+      enableVibration: _alarmVibrateEnabled,
+    );
+
+    _showArrivalAlarmDialog();
+  }
+
+  void _showArrivalAlarmDialog() {
+    if (!mounted) return;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Arrival Alarm'),
+          content: Text('You have arrived at your destination. Snooze or dismiss the alarm.'),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                _scheduleSnooze();
+              },
+              child: const Text('Snooze'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                _completeArrivalAlarm();
+              },
+              child: const Text('Done'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _scheduleSnooze() {
+    _clearSnoozeTimer();
+    _snoozeTimer = Timer(Duration(minutes: _alarmSnoozeMinutes), () {
+      _arrivalAlarmAcknowledged = false;
+      if (_status == TrackingStatus.arrived) {
+        _triggerArrivalAlarm();
+      }
+    });
+    _showSnackBar('Alarm snoozed for $_alarmSnoozeMinutes minutes');
+  }
+
+  void _completeArrivalAlarm() {
+    _clearSnoozeTimer();
+    _showSnackBar('Arrival alarm dismissed');
   }
 
   void _moveMapToCurrentLocation() {
@@ -215,7 +373,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       return;
     }
 
-    HapticFeedback.lightImpact();
+    _feedbackLightImpact();
 
     setState(() {
       _destination = point;
@@ -237,7 +395,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       return;
     }
 
-    HapticFeedback.lightImpact();
+    _feedbackLightImpact();
 
     setState(() {
       _destination = null;
@@ -249,7 +407,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   }
 
   void _toggleTracking() {
-    HapticFeedback.mediumImpact();
+    _feedbackMediumImpact();
 
     if (_isTracking) {
       _stopTracking();
@@ -285,7 +443,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   }
 
   void _stopTracking() {
-    HapticFeedback.mediumImpact();
+    _feedbackMediumImpact();
 
     setState(() {
       _status = TrackingStatus.ready;
@@ -365,18 +523,15 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     if (_currentPosition != null) {
       markers.add(
         Marker(
-          width: 40,
-          height: 40,
+          width: 44,
+          height: 44,
           point: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
           child: AnimatedBuilder(
             animation: _pulseAnimation,
             builder: (context, child) {
-              return Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                color: Colors.blue.withValues(alpha: 0.3 * _pulseAnimation.value),
-                ),
-                child: const Icon(Icons.my_location, color: Colors.blue, size: 32),
+              return CustomPaint(
+                size: const Size(44, 44),
+                painter: _CurrentLocationPainter(opacity: _pulseAnimation.value),
               );
             },
           ),
@@ -387,8 +542,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     if (_destination != null) {
       markers.add(
         Marker(
-          width: 80,
-          height: 80,
+          width: 56,
+          height: 56,
           point: _destination!,
           child: ScaleTransition(
             scale: _destinationBounceAnimation,
@@ -396,17 +551,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: const Color(0xFFFF7A18),
-                border: Border.all(color: Colors.white, width: 3),
+                border: Border.all(color: Colors.white, width: 2.5),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFFFF7A18).withValues(alpha: 0.4),
-                    blurRadius: 12,
-                    spreadRadius: 2,
+                    color: const Color(0xFFFF7A18).withValues(alpha: 0.35),
+                    blurRadius: 10,
+                    spreadRadius: 1.5,
                   ),
                 ],
               ),
               child: const Center(
-                child: Icon(Icons.directions_bus, color: Colors.white, size: 36),
+                child: Icon(Icons.directions_bus, color: Colors.white, size: 24),
               ),
             ),
           ),
@@ -415,13 +570,15 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     }
 
     final circles = <CircleMarker>[];
-    if (_destination != null && _isTracking) {
+    if (_destination != null) {
       circles.add(
         CircleMarker(
           point: _destination!,
-          color: const Color(0xFFFF7A18).withValues(alpha: 0.15),
+          color: _isTracking
+              ? const Color(0xFFFF7A18).withValues(alpha: 0.15)
+              : const Color(0xFFFF7A18).withValues(alpha: 0.08),
           borderStrokeWidth: 2,
-          borderColor: const Color(0xFFFF7A18),
+          borderColor: _isTracking ? const Color(0xFFFF7A18) : Colors.orangeAccent,
           useRadiusInMeter: true,
           radius: _radiusMeters,
         ),
@@ -441,11 +598,11 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
         onTap: (index) {
-          HapticFeedback.lightImpact();
+          _feedbackLightImpact();
           setState(() => _selectedIndex = index);
         },
         items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+          BottomNavigationBarItem(icon: Icon(Icons.gps_fixed), label: 'Track'),
           BottomNavigationBarItem(icon: Icon(Icons.bookmark_border), label: 'Saved'),
           BottomNavigationBarItem(icon: Icon(Icons.history), label: 'History'),
           BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), label: 'Settings'),
@@ -645,7 +802,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         _buildFab(
           icon: Icons.add,
           onPressed: () {
-            HapticFeedback.lightImpact();
+            _feedbackLightImpact();
             final cam = _mapController.camera;
             _mapController.move(cam.center, cam.zoom + 1);
           },
@@ -655,7 +812,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         _buildFab(
           icon: Icons.remove,
           onPressed: () {
-            HapticFeedback.lightImpact();
+            _feedbackLightImpact();
             final cam = _mapController.camera;
             _mapController.move(cam.center, cam.zoom - 1);
           },
@@ -779,7 +936,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                         divisions: 19,
                         label: '${_radiusMeters.toInt()}m',
                         onChanged: (value) {
-                          HapticFeedback.lightImpact();
+                          _feedbackLightImpact();
                           setState(() => _radiusMeters = value);
                         },
                       ),
@@ -1001,7 +1158,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 trailing: Switch(
                   value: widget.isDarkMode,
                   onChanged: (value) {
-                    HapticFeedback.lightImpact();
+                    _feedbackLightImpact();
                     widget.onToggleTheme?.call(value);
                   },
                 ),
@@ -1017,13 +1174,65 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 icon: Icons.notifications_outlined,
                 title: 'Proximity Alerts',
                 subtitle: 'Get notified when approaching destinations',
-                trailing: const Icon(Icons.check_circle, color: Colors.green),
+                trailing: Switch(
+                  value: _proximityAlertsEnabled,
+                  onChanged: _setProximityAlertsEnabled,
+                ),
               ),
               _buildSettingsTile(
                 icon: Icons.vibration,
                 title: 'Haptic Feedback',
                 subtitle: 'Vibrate on interactions',
-                trailing: const Icon(Icons.check_circle, color: Colors.green),
+                trailing: Switch(
+                  value: _hapticFeedbackEnabled,
+                  onChanged: _setHapticFeedbackEnabled,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _buildSettingsCard(
+            context,
+            title: 'Alarm',
+            children: [
+              _buildSettingsTile(
+                icon: Icons.alarm,
+                title: 'Alarm Sound',
+                subtitle: 'Play sound when arrival alarm triggers',
+                trailing: Switch(
+                  value: _alarmSoundEnabled,
+                  onChanged: _setAlarmSoundEnabled,
+                ),
+              ),
+              _buildSettingsTile(
+                icon: Icons.vibration,
+                title: 'Vibrate on Arrival',
+                subtitle: 'Vibrate when the alarm sounds',
+                trailing: Switch(
+                  value: _alarmVibrateEnabled,
+                  onChanged: _setAlarmVibrateEnabled,
+                ),
+              ),
+              _buildSettingsTile(
+                icon: Icons.snooze,
+                title: 'Snooze Length',
+                subtitle: '$_alarmSnoozeMinutes minutes',
+                trailing: DropdownButton<int>(
+                  value: _alarmSnoozeMinutes,
+                  items: const [5, 10, 15]
+                      .map(
+                        (minutes) => DropdownMenuItem<int>(
+                          value: minutes,
+                          child: Text('${minutes}m'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      _setAlarmSnoozeMinutes(value);
+                    }
+                  },
+                ),
               ),
             ],
           ),
@@ -1130,4 +1339,54 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       ),
     );
   }
+}
+
+class _CurrentLocationPainter extends CustomPainter {
+  _CurrentLocationPainter({required this.opacity});
+
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ringPaint = Paint()
+      ..color = Colors.blue.withValues(alpha: opacity * 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4;
+
+    final fillPaint = Paint()
+      ..color = Colors.blue.withValues(alpha: opacity * 0.18)
+      ..style = PaintingStyle.fill;
+
+    final headPaint = Paint()..color = Colors.lightBlueAccent;
+    final bodyPaint = Paint()
+      ..color = Colors.lightBlueAccent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+
+    final center = Offset(size.width / 2, size.height / 2);
+    canvas.drawCircle(center, size.width * 0.42, fillPaint);
+    canvas.drawCircle(center, size.width * 0.42, ringPaint);
+
+    final headCenter = Offset(size.width / 2, size.height * 0.26);
+    final headRadius = size.width * 0.12;
+    canvas.drawCircle(headCenter, headRadius, headPaint);
+
+    final bodyTop = Offset(size.width / 2, size.height * 0.38);
+    final bodyBottom = Offset(size.width / 2, size.height * 0.65);
+    canvas.drawLine(bodyTop, bodyBottom, bodyPaint);
+
+    final leftArmEnd = Offset(size.width * 0.28, size.height * 0.52);
+    final rightArmEnd = Offset(size.width * 0.72, size.height * 0.52);
+    canvas.drawLine(bodyTop.translate(0, size.height * 0.08), leftArmEnd, bodyPaint);
+    canvas.drawLine(bodyTop.translate(0, size.height * 0.08), rightArmEnd, bodyPaint);
+
+    final leftLegEnd = Offset(size.width * 0.32, size.height * 0.91);
+    final rightLegEnd = Offset(size.width * 0.68, size.height * 0.91);
+    canvas.drawLine(bodyBottom, leftLegEnd, bodyPaint);
+    canvas.drawLine(bodyBottom, rightLegEnd, bodyPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
